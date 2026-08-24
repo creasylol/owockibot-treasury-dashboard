@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>owockibot Treasury — Live Ledger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #142019;
+    --bg-raised: #1a2921;
+    --line: #2a3d31;
+    --parchment: #EDE7D6;
+    --parchment-dim: #A9B8AB;
+    --moss: #6E9678;
+    --moss-bright: #8FC29B;
+    --copper: #C17F4C;
+    --copper-bright: #DA9A63;
+    --red-flag: #C4694D;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--parchment);
+    font-family: 'Inter', sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background-image:
+      radial-gradient(circle at 15% 8%, rgba(110,150,120,0.10), transparent 40%),
+      radial-gradient(circle at 85% 92%, rgba(193,127,76,0.08), transparent 45%);
+    min-height: 100vh;
+  }
+
+  /* Topographic contour lines — evokes a watershed map, ties to "bioregional" */
+  .contours {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.35;
+    z-index: 0;
+  }
+
+  .wrap {
+    position: relative;
+    z-index: 1;
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 56px 24px 100px;
+  }
+
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 24px;
+    margin-bottom: 40px;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+
+  .eyebrow {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--moss-bright);
+    margin: 0 0 10px;
+  }
+
+  h1 {
+    font-family: 'Fraunces', serif;
+    font-weight: 500;
+    font-size: 34px;
+    line-height: 1.1;
+    margin: 0;
+    color: var(--parchment);
+  }
+
+  .safe-addr {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    color: var(--parchment-dim);
+    margin-top: 8px;
+  }
+
+  .safe-addr a { color: var(--copper-bright); text-decoration: none; }
+  .safe-addr a:hover { text-decoration: underline; }
+
+  .status {
+    text-align: right;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    color: var(--parchment-dim);
+  }
+
+  .status-dot {
+    display: inline-block;
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--moss-bright);
+    margin-right: 7px;
+    box-shadow: 0 0 0 0 rgba(143,194,155, 0.6);
+    animation: pulse 2.4s infinite;
+  }
+
+  .status-dot.err { background: var(--red-flag); animation: none; }
+
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(143,194,155, 0.5); }
+    70% { box-shadow: 0 0 0 7px rgba(143,194,155, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(143,194,155, 0); }
+  }
+
+  /* --- Ledger balance rows --- */
+  section { margin-bottom: 48px; }
+
+  .section-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--parchment-dim);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .section-label::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+  }
+
+  .ledger-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 18px 4px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .ledger-row:first-child { border-top: 1px solid var(--line); }
+
+  .token-name {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .token-symbol {
+    font-family: 'Fraunces', serif;
+    font-weight: 500;
+    font-size: 20px;
+    color: var(--parchment);
+  }
+
+  .token-full {
+    font-size: 12px;
+    color: var(--parchment-dim);
+  }
+
+  .token-amount {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 18px;
+    font-weight: 500;
+    color: var(--copper-bright);
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .other-tokens {
+    margin-top: 4px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    color: var(--parchment-dim);
+  }
+
+  .other-tokens span { display: block; padding: 6px 4px; }
+
+  /* --- Transactions --- */
+  .tx-row {
+    display: grid;
+    grid-template-columns: 90px 1fr auto;
+    gap: 14px;
+    align-items: center;
+    padding: 14px 4px;
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+  }
+
+  .tx-date {
+    font-family: 'IBM Plex Mono', monospace;
+    color: var(--parchment-dim);
+    font-size: 11px;
+  }
+
+  .tx-desc { color: var(--parchment); }
+  .tx-desc a { color: var(--moss-bright); text-decoration: none; }
+  .tx-desc a:hover { text-decoration: underline; }
+
+  .tx-hash {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--parchment-dim);
+    text-decoration: none;
+    border: 1px solid var(--line);
+    padding: 4px 8px;
+    border-radius: 3px;
+    white-space: nowrap;
+  }
+  .tx-hash:hover { border-color: var(--moss); color: var(--moss-bright); }
+
+  .empty, .loading, .error {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    color: var(--parchment-dim);
+    padding: 20px 4px;
+  }
+
+  .error { color: var(--red-flag); }
+
+  footer {
+    margin-top: 60px;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--parchment-dim);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  footer a { color: var(--copper-bright); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+
+  @media (max-width: 560px) {
+    h1 { font-size: 26px; }
+    .status { text-align: left; }
+    header { flex-direction: column; align-items: flex-start; }
+    .tx-row { grid-template-columns: 1fr; }
+    .tx-hash { justify-self: start; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .status-dot { animation: none; }
+  }
+</style>
+</head>
+<body>
+
+<svg class="contours" viewBox="0 0 900 1400" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+  <g fill="none" stroke="#6E9678" stroke-width="1">
+    <path d="M -50 200 Q 200 150 450 220 T 950 180" />
+    <path d="M -50 260 Q 220 210 470 270 T 950 240" />
+    <path d="M -50 320 Q 240 270 490 320 T 950 300" />
+    <path d="M -50 1050 Q 250 1000 500 1080 T 950 1020" />
+    <path d="M -50 1110 Q 270 1060 520 1130 T 950 1080" />
+  </g>
+</svg>
+
+<div class="wrap">
+
+  <header>
+    <div>
+      <p class="eyebrow">Bioregional Coordination Treasury</p>
+      <h1>owockibot Safe · Base</h1>
+      <p class="safe-addr">
+        <a href="https://basescan.org/address/0x26B7805Dd8aEc26DA55fc8e0c659cf6822b740Be" target="_blank" rel="noopener">
+          0x26B7...40Be ↗
+        </a>
+      </p>
+    </div>
+    <div class="status" id="status">
+      <span class="status-dot" id="statusDot"></span><span id="statusText">Connecting to Safe Transaction Service…</span>
+    </div>
+  </header>
+
+  <section>
+    <p class="section-label">Core Holdings</p>
+    <div id="coreBalances">
+      <div class="loading">Reading current balances…</div>
+    </div>
+  </section>
+
+  <section id="otherSection" style="display:none;">
+    <p class="section-label">Other Assets Held</p>
+    <div class="other-tokens" id="otherBalances"></div>
+  </section>
+
+  <section>
+    <p class="section-label">Recent Activity</p>
+    <div id="txList">
+      <div class="loading">Loading recent transactions…</div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Data via Safe Transaction Service API · Base mainnet</span>
+    <span>Last refreshed: <span id="lastRefresh">—</span></span>
+  </footer>
+
+</div>
+
+<script>
+const SAFE_ADDRESS = "0x26B7805Dd8aEc26DA55fc8e0c659cf6822b740Be";
+const API_BASE = `https://safe-transaction-base.safe.global/api/v1/safes/${SAFE_ADDRESS}`;
+const CORE_SYMBOLS = ["ETH", "WETH", "USDC"];
+
+function fmt(balance, decimals) {
+  const n = Number(balance) / Math.pow(10, decimals);
+  if (n === 0) return "0";
+  if (n < 0.0001) return n.toExponential(2);
+  return n.toLocaleString(undefined, { maximumFractionDigits: n < 1 ? 6 : 2 });
+}
+
+function timeAgo(iso) {
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 30) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString();
+}
+
+function shortAddr(a) {
+  if (!a) return "";
+  return a.slice(0, 6) + "…" + a.slice(-4);
+}
+
+async function loadBalances() {
+  const el = document.getElementById("coreBalances");
+  const otherEl = document.getElementById("otherBalances");
+  const otherSection = document.getElementById("otherSection");
+
+  try {
+    const res = await fetch(`${API_BASE}/balances/`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+
+    const core = [];
+    const other = [];
+
+    data.forEach(item => {
+      const isNative = item.tokenAddress === null;
+      const symbol = isNative ? "ETH" : (item.token?.symbol || "UNKNOWN");
+      const name = isNative ? "Ether" : (item.token?.name || "Unknown token");
+      const decimals = isNative ? 18 : (item.token?.decimals ?? 18);
+      const entry = { symbol, name, decimals, balance: item.balance };
+
+      const isOwockibot = /owocki/i.test(symbol) || /owocki/i.test(name);
+      if (CORE_SYMBOLS.includes(symbol) || isOwockibot) {
+        core.push(entry);
+      } else {
+        other.push(entry);
+      }
+    });
+
+    if (core.length === 0) {
+      el.innerHTML = `<div class="empty">No core holdings (ETH / WETH / USDC / owockibot token) found in this Safe right now.</div>`;
+    } else {
+      el.innerHTML = core.map(t => `
+        <div class="ledger-row">
+          <div class="token-name">
+            <span class="token-symbol">${t.symbol}</span>
+            <span class="token-full">${t.name}</span>
+          </div>
+          <div class="token-amount">${fmt(t.balance, t.decimals)}</div>
+        </div>
+      `).join("");
+    }
+
+    if (other.length > 0) {
+      otherSection.style.display = "";
+      otherEl.innerHTML = other.map(t => `
+        <span>${t.symbol} — ${fmt(t.balance, t.decimals)}</span>
+      `).join("");
+    }
+
+    setStatus(true, "Connected");
+  } catch (err) {
+    el.innerHTML = `<div class="error">Couldn't load balances: ${err.message}</div>`;
+    setStatus(false, "Balance fetch failed");
+  }
+}
+
+async function loadTransactions() {
+  const el = document.getElementById("txList");
+  try {
+    const res = await fetch(`${API_BASE}/all-transactions/?limit=12&executed=true`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const txs = data.results || [];
+
+    if (txs.length === 0) {
+      el.innerHTML = `<div class="empty">No executed transactions found yet.</div>`;
+      return;
+    }
+
+    el.innerHTML = txs.map(tx => {
+      const date = tx.executionDate || tx.submissionDate || tx.timestamp;
+      const hash = tx.transactionHash || tx.safeTxHash || "";
+      let desc = "Transaction";
+
+      if (tx.txType === "ETHEREUM_TRANSACTION" && tx.transfers?.length) {
+        const t = tx.transfers[0];
+        const dir = t.to?.toLowerCase() === SAFE_ADDRESS.toLowerCase() ? "Received" : "Sent";
+        const sym = t.tokenInfo?.symbol || "ETH";
+        const dec = t.tokenInfo?.decimals ?? 18;
+        desc = `${dir} ${fmt(t.value, dec)} ${sym}`;
+      } else if (tx.dataDecoded?.method) {
+        desc = tx.dataDecoded.method + "()";
+      } else if (tx.to) {
+        desc = `Interaction with ${shortAddr(tx.to)}`;
+      }
+
+      return `
+        <div class="tx-row">
+          <div class="tx-date">${date ? timeAgo(date) : "—"}</div>
+          <div class="tx-desc">${desc}</div>
+          ${hash ? `<a class="tx-hash" href="https://basescan.org/tx/${hash}" target="_blank" rel="noopener">${shortAddr(hash)} ↗</a>` : ""}
+        </div>
+      `;
+    }).join("");
+  } catch (err) {
+    el.innerHTML = `<div class="error">Couldn't load transactions: ${err.message}</div>`;
+  }
+}
+
+function setStatus(ok, text) {
+  document.getElementById("statusText").textContent = text;
+  document.getElementById("statusDot").className = ok ? "status-dot" : "status-dot err";
+  document.getElementById("lastRefresh").textContent = new Date().toLocaleTimeString();
+}
+
+async function refreshAll() {
+  await Promise.all([loadBalances(), loadTransactions()]);
+}
+
+refreshAll();
+setInterval(refreshAll, 60000); // auto-refresh every 60s
+</script>
+
+</body>
+</html>
